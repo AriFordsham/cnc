@@ -1,32 +1,59 @@
-import { useState } from 'react';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
+import { captureInviteFromUrl, getRedirectTo } from '../lib/invite';
 
 export default function Join() {
-  const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const [pending, setPending] = useState(true);
 
   async function google() {
     if (!supabase) {
-      setError(isSupabaseConfigured ? 'Sign-in unavailable.' : 'Supabase not configured — deployment misconfiguration. Contact admin.');
+      setError('Supabase not configured — deployment misconfiguration. Contact admin.');
       return;
     }
-    const { error } = await supabase.auth.signInWithOAuth({ provider: 'google' });
-    if (error) setError(error.message);
+    setPending(true);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: getRedirectTo() },
+    });
+    if (error) {
+      setError(error.message);
+      setPending(false);
+    }
   }
+
+  useEffect(() => {
+    // Link-only invites: capture ?invite= (or ?code=) before redirecting.
+    captureInviteFromUrl();
+    if (!supabase) { setPending(false); setError('Supabase not configured — deployment misconfiguration. Contact admin.'); return; }
+    let cancelled = false;
+    (async () => {
+      // Unauthenticated access -> redirect straight to Google login.
+      const { data } = await supabase.auth.getSession();
+      if (cancelled) return;
+      if (!data.session) {
+        await google();
+      } else {
+        // OAuth completed; AppContext sync will provision the member row.
+        // Stay pending so we don't flash a second login form.
+        setPending(true);
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div style={{ maxWidth: 480, margin: '40px auto', padding: 12 }}>
       <h1>Commitments & Consequences</h1>
-      <p>Google OAuth only. Members enter with an invite code on first login.</p>
       <div className="card">
-        <label className="small">Invite code (first login)</label>
-        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-XX" />
-        <div style={{ marginTop: 8 }}>
-          <button className="primary" onClick={google} disabled={!supabase}>Sign in with Google</button>
-        </div>
+        <p>{pending ? 'Redirecting to Google sign-in…' : 'Google OAuth only. Invites are link-only — open your invite link and continue.'}</p>
         {error && <p className="small">{error}</p>}
-        <p className="small">After Google Auth, a valid (unexpired) code provisions your member row. Afterwards you just sign in with Google.</p>
-        {!supabase && <p className="small">Supabase is not configured (SPEC: Google OAuth only).</p>}
+        {!pending || error ? (
+          <div style={{ marginTop: 8 }}>
+            <button className="primary" onClick={google}>Continue to Google</button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

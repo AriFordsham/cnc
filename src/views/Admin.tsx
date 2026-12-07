@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
+import { buildInviteLink } from '../lib/invite';
 import type { Role } from '../types';
 
 export default function Admin() {
@@ -8,7 +9,7 @@ export default function Admin() {
   const [standaloneText, setStandaloneText] = useState('');
   const [standaloneCause, setStandaloneCause] = useState('');
   const { createStandaloneConsequence } = useApp();
-  const [lastCode, setLastCode] = useState('');
+  const [lastLink, setLastLink] = useState('');
 
   if (!me?.isAdmin) return <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}><p>Admin only.</p></div>;
 
@@ -18,10 +19,15 @@ export default function Admin() {
     <div style={{ maxWidth: 820, margin: '0 auto', padding: 12 }}>
       <h2>Admin</h2>
       <div className="card">
-        <b>Invite codes (48h, multiple-use)</b>
-        <p className="small">Copy the code and share it out-of-band. Anyone with the code can join until expiry. No revoke.</p>
-        <button className="primary" onClick={() => setLastCode(generateCode().plain ?? '')}>Generate code</button>
-        {lastCode && <div className="row" style={{ marginTop: 8 }}><code>{lastCode}</code><button onClick={() => navigator.clipboard?.writeText(lastCode)}>Copy</button></div>}
+        <b>Invite links (48h, multiple-use, link-only)</b>
+        <p className="small">Generate a link and share it. Opening the link goes straight to Google sign-in — no code to type. Anyone with the link can join until expiry. No revoke.</p>
+        <button className="primary" onClick={() => setLastLink(buildInviteLink(generateCode().plain ?? ''))}>Generate invite link</button>
+        {lastLink && (
+          <div className="row" style={{ marginTop: 8 }}>
+            <a href={lastLink} target="_blank" rel="noreferrer" style={{ overflowWrap: 'anywhere' }}>Open invite link</a>
+            <button onClick={() => navigator.clipboard?.writeText(lastLink)}>Copy link</button>
+          </div>
+        )}
         <ul>
           {db.codes.map((c) => <li key={c.id} className="small">{new Date(c.createdAt).toLocaleString()} — expires {new Date(c.expiresAt).toLocaleString()}</li>)}
         </ul>

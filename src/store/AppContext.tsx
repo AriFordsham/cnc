@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Commitment, Consequence, FeedMessage, InviteCode, Meeting, MeetingDraft, Member, Role, RoleAssignment, Status } from '../types';
+import { supabase } from '../lib/supabase';
+import { captureInviteFromUrl, clearStoredInvite, getStoredInvite } from '../lib/invite';
 
 const LS_KEY = 'cnc-db-v1';
 const LS_AUTH = 'cnc-auth-v1';
@@ -79,6 +81,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [meId]);
   useEffect(() => { localStorage.setItem(LS_DRAFTS, JSON.stringify(drafts)); }, [drafts]);
 
+  // Bridge Supabase Google session -> local member row (invite link provisioning).
+  useEffect(() => {
+    captureInviteFromUrl();
+    const client = supabase;
+    if (!client) return;
+    let cancelled = false;
+    const sync = async () => {
+      const { data } = await client.auth.getSession();
+      const user = data.session?.user;
+      if (!user || cancelled) return;
+      const fetchMember = async () => {
+        const { data: row } = await client.from('members').select('*').eq('auth_user_id', user.id).maybeSingle();
+        return row as { id: string; email: string; display_name: string; is_admin: boolean } | null;
+      };
+      let row = await fetchMember();
+      if (!row) {
+        const invite = getStoredInvite();
+        if (invite) {
+          const { error } = await client.functions.invoke('meeting', { body: { action: 'validate-code', code: invite } });
+          if (!error) {
+            clearStoredInvite();
+            row = await fetchMember();
+          } else {
+            clearStoredInvite();
+          }
+        }
+      }
+      if (!row || cancelled) return;
+      const member: Member = { id: row.id, email: row.email, displayName: row.display_name, isAdmin: row.is_admin };
+      setDb((prev) => prev.members.some((m) => m.id === member.id) ? prev : { ...prev, members: [...prev.members, member] });
+      setMeId(member.id);
+    };
+    sync();
+    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) sync();
+    });
+    return () => { cancelled = true; listener.subscription.unsubscribe(); };
+  }, []);
+
   const me = useMemo(() => db.members.find((m) => m.id === meId) ?? null, [db.members, meId]);
 
   const roleOf = useCallback((memberId: string, role: Role) => db.roles.some((r) => r.role === role && r.memberId === memberId), [db.roles]);
@@ -95,7 +136,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // No arbitrary login — auth is Google OAuth + Supabase only (SPEC §2).
       throw new Error('Login unavailable — use Google OAuth');
     },
-    logout: () => setMeId(null),
+    logout: () => { setMeId(null); if (supabase) void supabase.auth.signOut(); },
     roleOf, holderOf,
     updateStatus: (kind: 'COMMITMENT' | 'CONSEQUENCE', id: string, status: Status) => {
       // Permission enforcement mirrors SPEC §3 (client-side; server RLS mirrors this):
