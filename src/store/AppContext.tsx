@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Commitment, Consequence, FeedMessage, InviteCode, Meeting, MeetingDraft, Member, Role, RoleAssignment, Status } from '../types';
-import { seedCodes, seedCommitments, seedConsequences, seedFeed, seedMeetings, seedMembers, seedRoles } from '../lib/seed';
 
 const LS_KEY = 'cnc-db-v1';
 const LS_AUTH = 'cnc-auth-v1';
@@ -16,20 +15,26 @@ interface Db {
   codes: InviteCode[];
 }
 
+function emptyDb(): Db {
+  return { members: [], roles: [], commitments: [], consequences: [], meetings: [], feed: [], codes: [] };
+}
+
 function loadDb(): Db {
+  // No seeded members (SPEC: Google OAuth only). Fresh browsers start empty;
+  // any LS from a prior build is discarded if it contains legacy demo ids.
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (raw) return JSON.parse(raw) as Db;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Db;
+      if (parsed.members.some((m) => m.id === 'm-admin')) {
+        localStorage.removeItem(LS_KEY);
+        localStorage.removeItem(LS_AUTH);
+        return emptyDb();
+      }
+      return parsed;
+    }
   } catch { /* ignore */ }
-  return {
-    members: seedMembers,
-    roles: seedRoles,
-    commitments: seedCommitments,
-    consequences: seedConsequences,
-    meetings: seedMeetings,
-    feed: seedFeed,
-    codes: seedCodes,
-  };
+  return emptyDb();
 }
 
 function uid(prefix: string) {
@@ -86,7 +91,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const ctxValue = useMemo(() => ({
     db, me,
-    login: (memberId: string) => setMeId(memberId),
+    login: (_memberId: string) => {
+      // No arbitrary login — auth is Google OAuth + Supabase only (SPEC §2).
+      throw new Error('Login unavailable — use Google OAuth');
+    },
     logout: () => setMeId(null),
     roleOf, holderOf,
     updateStatus: (kind: 'COMMITMENT' | 'CONSEQUENCE', id: string, status: Status) => {

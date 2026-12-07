@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { useApp } from '../store/AppContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export default function Join() {
-  const { db, login } = useApp();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
 
   async function google() {
-    if (!supabase) { setError('Supabase not configured — use demo login below.'); return; }
+    if (!supabase) {
+      setError(isSupabaseConfigured ? 'Sign-in unavailable.' : 'Supabase not configured — deployment misconfiguration. Contact admin.');
+      return;
+    }
     const { error } = await supabase.auth.signInWithOAuth({ provider: 'google' });
     if (error) setError(error.message);
   }
@@ -21,23 +22,12 @@ export default function Join() {
         <label className="small">Invite code (first login)</label>
         <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-XX" />
         <div style={{ marginTop: 8 }}>
-          <button className="primary" onClick={google}>Sign in with Google</button>
+          <button className="primary" onClick={google} disabled={!supabase}>Sign in with Google</button>
         </div>
         {error && <p className="small">{error}</p>}
-        <p className="small">After Google Auth, a valid (unexpired) code provisions your member row. Afterwards you just sign in with Google.{!isSupabaseConfigured && <span><b> Demo mode:</b> Supabase env is unset, so pick a demo member below.</span>}</p>
+        <p className="small">After Google Auth, a valid (unexpired) code provisions your member row. Afterwards you just sign in with Google.</p>
+        {!supabase && <p className="small">Supabase is not configured (SPEC: Google OAuth only).</p>}
       </div>
-      {!isSupabaseConfigured && (
-        <div className="card">
-          <b>Demo login</b>
-          {db.members.map((m) => (
-            <div key={m.id} className="row" style={{ marginTop: 8 }}>
-              <span>{m.displayName} ({m.email}){m.isAdmin ? ' · Admin' : ''}</span>
-              <span className="spacer" />
-              <button onClick={() => login(m.id)}>Enter as {m.displayName}</button>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

@@ -29,7 +29,7 @@ export default function App() {
         {canSeeAdmin && <button className={tab === 'ADMIN' ? 'active' : ''} onClick={() => setTab('ADMIN')}>Admin</button>}
         <button onClick={logout}>Log out</button>
       </nav>
-      <div style={{ padding: 12 }} className="small">Demo mode (local store) — configure VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY for live Supabase.</div>
+      {import.meta.env.DEV && <div style={{ padding: 12 }} className="small">Dev mode (local store) — configure VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY for live Supabase.</div>}
       {tab === 'HOME' && <Home />}
       {tab === 'FEED' && <Feed />}
       {tab === 'MEETING' && <Meeting />}
